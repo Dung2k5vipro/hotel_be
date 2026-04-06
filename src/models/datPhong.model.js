@@ -1,10 +1,25 @@
 const db = require("../config/database");
 
+const resolveExecutor = (executor = null) => executor || db;
+
 const DatPhong = {
-  // Lấy danh sách đặt phòng (Nối với bảng Khách Hàng và Phòng để hiển thị cho Lễ tân)
-  getAll: async () => {
-    const [rows] = await db.query(`
-      SELECT dp.*, kh.HoTen, kh.CCCD, p.LoaiPhong_ID 
+  getAll: async (executor = null) => {
+    const queryExecutor = resolveExecutor(executor);
+    const [rows] = await queryExecutor.query(`
+      SELECT
+        dp.DatPhong_ID,
+        dp.KhachHang_ID,
+        dp.SoPhong,
+        DATE_FORMAT(dp.NgayNhanPhong, '%Y-%m-%d %H:%i:%s') AS NgayNhanPhong,
+        DATE_FORMAT(dp.NgayTraPhong, '%Y-%m-%d %H:%i:%s') AS NgayTraPhong,
+        dp.GiaThucTeMoiDem,
+        dp.TrangThai,
+        dp.SoNguoi,
+        dp.GhiChu,
+        dp.NguonDat,
+        kh.HoTen,
+        kh.CCCD,
+        p.LoaiPhong_ID
       FROM DatPhong dp
       JOIN KhachHang kh ON dp.KhachHang_ID = kh.KhachHang_ID
       JOIN Phong p ON dp.SoPhong = p.SoPhong
@@ -13,10 +28,24 @@ const DatPhong = {
     return rows;
   },
 
-  getById: async (id) => {
-    const [rows] = await db.query(
+  getById: async (id, executor = null) => {
+    const queryExecutor = resolveExecutor(executor);
+    const [rows] = await queryExecutor.query(
       `
-      SELECT dp.*, kh.HoTen, kh.ThongTinLienHe, p.LoaiPhong_ID 
+      SELECT
+        dp.DatPhong_ID,
+        dp.KhachHang_ID,
+        dp.SoPhong,
+        DATE_FORMAT(dp.NgayNhanPhong, '%Y-%m-%d %H:%i:%s') AS NgayNhanPhong,
+        DATE_FORMAT(dp.NgayTraPhong, '%Y-%m-%d %H:%i:%s') AS NgayTraPhong,
+        dp.GiaThucTeMoiDem,
+        dp.TrangThai,
+        dp.SoNguoi,
+        dp.GhiChu,
+        dp.NguonDat,
+        kh.HoTen,
+        kh.ThongTinLienHe,
+        p.LoaiPhong_ID
       FROM DatPhong dp
       JOIN KhachHang kh ON dp.KhachHang_ID = kh.KhachHang_ID
       JOIN Phong p ON dp.SoPhong = p.SoPhong
@@ -27,32 +56,108 @@ const DatPhong = {
     return rows[0];
   },
 
-  // THUẬT TOÁN TÌM PHÒNG TRỐNG (Chống Overbooking)
-  checkAvailability: async (ngayNhan, ngayTra, loaiPhong_ID = null) => {
+  checkAvailability: async (
+    ngayNhan,
+    ngayTra,
+    loaiPhong_ID,
+    ignoreDatPhongId = null,
+    executor = null,
+  ) => {
+    const queryExecutor = resolveExecutor(executor);
     let sqlQuery = `
-      SELECT p.SoPhong, lp.TenLoaiPhong, lp.GiaCoBan
+      SELECT p.SoPhong, p.LoaiPhong_ID, lp.TenLoaiPhong, lp.GiaCoBan
       FROM Phong p
       JOIN LoaiPhong lp ON p.LoaiPhong_ID = lp.LoaiPhong_ID
-      WHERE p.TrangThai != 'BaoTri'
-      AND p.SoPhong NOT IN (
-        SELECT SoPhong 
-        FROM DatPhong
-        WHERE TrangThai IN ('DaDat', 'DaNhanPhong')
-        AND (NgayNhanPhong < ?) AND (NgayTraPhong > ?)
-      )
+      WHERE p.TrangThai = 'Trong'
+        AND p.LoaiPhong_ID = ?
+        AND NOT EXISTS (
+          SELECT 1
+          FROM DatPhong dp
+          WHERE dp.SoPhong = p.SoPhong
+            AND dp.TrangThai IN ('DaDat', 'DaNhanPhong')
+            AND NOT (? <= dp.NgayNhanPhong OR ? >= dp.NgayTraPhong)
     `;
-    const queryParams = [ngayTra, ngayNhan];
 
-    if (loaiPhong_ID) {
-      sqlQuery += ` AND p.LoaiPhong_ID = ?`;
-      queryParams.push(loaiPhong_ID);
+    const queryParams = [loaiPhong_ID, ngayTra, ngayNhan];
+
+    if (ignoreDatPhongId !== null && ignoreDatPhongId !== undefined) {
+      sqlQuery += " AND dp.DatPhong_ID <> ?";
+      queryParams.push(ignoreDatPhongId);
     }
 
-    const [rows] = await db.query(sqlQuery, queryParams);
+    sqlQuery += `
+        )
+      ORDER BY p.SoPhong ASC
+    `;
+
+    const [rows] = await queryExecutor.query(sqlQuery, queryParams);
     return rows;
   },
 
-  create: async (data) => {
+  findFirstAvailableRoomForUpdate: async (
+    ngayNhan,
+    ngayTra,
+    loaiPhong_ID,
+    executor,
+  ) => {
+    const queryExecutor = resolveExecutor(executor);
+    const [rows] = await queryExecutor.query(
+      `
+      SELECT p.SoPhong, p.LoaiPhong_ID, lp.TenLoaiPhong, lp.GiaCoBan
+      FROM Phong p
+      JOIN LoaiPhong lp ON p.LoaiPhong_ID = lp.LoaiPhong_ID
+      WHERE p.TrangThai = 'Trong'
+        AND p.LoaiPhong_ID = ?
+        AND NOT EXISTS (
+          SELECT 1
+          FROM DatPhong dp
+          WHERE dp.SoPhong = p.SoPhong
+            AND dp.TrangThai IN ('DaDat', 'DaNhanPhong')
+            AND NOT (? <= dp.NgayNhanPhong OR ? >= dp.NgayTraPhong)
+        )
+      ORDER BY p.SoPhong ASC
+      LIMIT 1
+      FOR UPDATE
+    `,
+      [loaiPhong_ID, ngayTra, ngayNhan],
+    );
+    return rows[0] || null;
+  },
+
+  hasOverlappingBooking: async (
+    soPhong,
+    ngayNhan,
+    ngayTra,
+    ignoreDatPhongId = null,
+    executor = null,
+    lockRows = false,
+  ) => {
+    const queryExecutor = resolveExecutor(executor);
+    let sqlQuery = `
+      SELECT dp.DatPhong_ID
+      FROM DatPhong dp
+      WHERE dp.SoPhong = ?
+        AND dp.TrangThai IN ('DaDat', 'DaNhanPhong')
+        AND NOT (? <= dp.NgayNhanPhong OR ? >= dp.NgayTraPhong)
+    `;
+    const queryParams = [soPhong, ngayTra, ngayNhan];
+
+    if (ignoreDatPhongId !== null && ignoreDatPhongId !== undefined) {
+      sqlQuery += " AND dp.DatPhong_ID <> ?";
+      queryParams.push(ignoreDatPhongId);
+    }
+
+    sqlQuery += " LIMIT 1";
+    if (lockRows) {
+      sqlQuery += " FOR UPDATE";
+    }
+
+    const [rows] = await queryExecutor.query(sqlQuery, queryParams);
+    return rows.length > 0;
+  },
+
+  create: async (data, executor = null) => {
+    const queryExecutor = resolveExecutor(executor);
     const {
       KhachHang_ID,
       SoPhong,
@@ -60,10 +165,13 @@ const DatPhong = {
       NgayTraPhong,
       GiaThucTeMoiDem,
       TrangThai = "DaDat",
+      SoNguoi = null,
+      GhiChu = null,
+      NguonDat = "NoiBo",
     } = data;
-    const [result] = await db.query(
-      `INSERT INTO DatPhong (KhachHang_ID, SoPhong, NgayNhanPhong, NgayTraPhong, GiaThucTeMoiDem, TrangThai) 
-       VALUES (?, ?, ?, ?, ?, ?)`,
+    const [result] = await queryExecutor.query(
+      `INSERT INTO DatPhong (KhachHang_ID, SoPhong, NgayNhanPhong, NgayTraPhong, GiaThucTeMoiDem, TrangThai, SoNguoi, GhiChu, NguonDat)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         KhachHang_ID,
         SoPhong,
@@ -71,16 +179,94 @@ const DatPhong = {
         NgayTraPhong,
         GiaThucTeMoiDem,
         TrangThai,
+        SoNguoi,
+        GhiChu,
+        NguonDat,
       ],
     );
     return result;
   },
 
-  // Cập nhật trạng thái (Dành cho các thao tác Check-in, Check-out, Hủy)
-  updateStatus: async (id, trangThai) => {
-    const [result] = await db.query(
+  createPublic: async (data, executor = null) => {
+    const queryExecutor = resolveExecutor(executor);
+    const {
+      KhachHang_ID,
+      SoPhong,
+      NgayNhanPhong,
+      NgayTraPhong,
+      GiaThucTeMoiDem,
+      TrangThai = "DaDat",
+      SoNguoi = null,
+      GhiChu = null,
+      NguonDat = "PublicWeb",
+    } = data;
+    const [result] = await queryExecutor.query(
+      `INSERT INTO DatPhong
+      (KhachHang_ID, SoPhong, NgayNhanPhong, NgayTraPhong, GiaThucTeMoiDem, TrangThai, SoNguoi, GhiChu, NguonDat)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        KhachHang_ID,
+        SoPhong,
+        NgayNhanPhong,
+        NgayTraPhong,
+        GiaThucTeMoiDem,
+        TrangThai,
+        SoNguoi,
+        GhiChu,
+        NguonDat,
+      ],
+    );
+    return result;
+  },
+
+  update: async (id, data, executor = null) => {
+    const queryExecutor = resolveExecutor(executor);
+    const {
+      KhachHang_ID,
+      SoPhong,
+      NgayNhanPhong,
+      NgayTraPhong,
+      GiaThucTeMoiDem,
+      TrangThai,
+      SoNguoi,
+      GhiChu,
+      NguonDat,
+    } = data;
+
+    const [result] = await queryExecutor.query(
+      `UPDATE DatPhong
+       SET KhachHang_ID = ?, SoPhong = ?, NgayNhanPhong = ?, NgayTraPhong = ?, GiaThucTeMoiDem = ?, TrangThai = ?, SoNguoi = ?, GhiChu = ?, NguonDat = ?
+       WHERE DatPhong_ID = ?`,
+      [
+        KhachHang_ID,
+        SoPhong,
+        NgayNhanPhong,
+        NgayTraPhong,
+        GiaThucTeMoiDem,
+        TrangThai,
+        SoNguoi,
+        GhiChu,
+        NguonDat,
+        id,
+      ],
+    );
+    return result;
+  },
+
+  updateStatus: async (id, trangThai, executor = null) => {
+    const queryExecutor = resolveExecutor(executor);
+    const [result] = await queryExecutor.query(
       "UPDATE DatPhong SET TrangThai = ? WHERE DatPhong_ID = ?",
       [trangThai, id],
+    );
+    return result;
+  },
+
+  delete: async (id, executor = null) => {
+    const queryExecutor = resolveExecutor(executor);
+    const [result] = await queryExecutor.query(
+      "DELETE FROM DatPhong WHERE DatPhong_ID = ?",
+      [id],
     );
     return result;
   },

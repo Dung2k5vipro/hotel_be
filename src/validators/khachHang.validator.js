@@ -1,4 +1,4 @@
-const Joi = require("joi");
+﻿const Joi = require("joi");
 
 const khachHangSchema = Joi.object({
   HoTen: Joi.string().trim().required().messages({
@@ -9,6 +9,9 @@ const khachHangSchema = Joi.object({
   ThongTinLienHe: Joi.string().trim().required().messages({
     "any.required": "Vui lòng nhập Thông tin liên hệ (SĐT/Email).",
     "string.empty": "Thông tin liên hệ không được để trống.",
+  }),
+  Email: Joi.string().trim().email().allow("", null).optional().messages({
+    "string.email": "Email không hợp lệ.",
   }),
   QuocTich: Joi.string().trim().allow("", null).optional(),
 });

@@ -1,4 +1,4 @@
-const express = require("express");
+﻿const express = require("express");
 const app = express();
 
 // Middleware: Giúp server đọc được dữ liệu JSON từ Client gửi lên
@@ -9,7 +9,6 @@ app.use(express.urlencoded({ extended: true }));
 const routes = require("./routes/index");
 
 // Gắn toàn bộ routes vào tiền tố '/api'
-
 app.use("/api", routes);
 
 // Bắt lỗi 404 nếu người dùng gõ sai đường dẫn

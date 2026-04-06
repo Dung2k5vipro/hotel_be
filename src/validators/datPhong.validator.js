@@ -1,94 +1,135 @@
 const Joi = require("joi");
+const {
+  DATETIME_INPUT_REGEX,
+  normalizeDateTimeInput,
+  ensureCheckoutAfterCheckin,
+} = require("../utils/datetime");
 
-// 1. Schema kiểm tra dữ liệu khi KIỂM TRA PHÒNG TRỐNG
+const datetimeField = (fieldName) =>
+  Joi.string().trim().pattern(DATETIME_INPUT_REGEX).required().messages({
+    "any.required": `Vui lòng cung cấp ${fieldName}.`,
+    "string.empty": `${fieldName} không được để trống.`,
+    "string.pattern.base": `${fieldName} phải có đủ ngày và giờ theo định dạng YYYY-MM-DDTHH:mm:ss.`,
+  });
+
+const validateDateRange = (value, helpers) => {
+  try {
+    const ngayNhanPhong = normalizeDateTimeInput(
+      value.NgayNhanPhong,
+      "Ngày nhận phòng",
+    );
+    const ngayTraPhong = normalizeDateTimeInput(
+      value.NgayTraPhong,
+      "Ngày trả phòng",
+    );
+    ensureCheckoutAfterCheckin(ngayNhanPhong, ngayTraPhong);
+    return value;
+  } catch (error) {
+    return helpers.message(error.message);
+  }
+};
+
 const checkAvailabilitySchema = Joi.object({
-  ngayNhanPhong: Joi.date().iso().required().messages({
-    "any.required": "Vui lòng cung cấp Ngày nhận phòng.",
-    "date.format": "Ngày nhận phòng phải đúng định dạng (VD: YYYY-MM-DD).",
+  ngayNhanPhong: datetimeField("Ngày nhận phòng"),
+  ngayTraPhong: datetimeField("Ngày trả phòng"),
+  loaiPhong_ID: Joi.number().integer().min(1).required().messages({
+    "any.required": "Vui lòng chọn Loại phòng.",
+    "number.base": "LoaiPhong_ID không hợp lệ.",
+    "number.min": "LoaiPhong_ID không hợp lệ.",
   }),
-  // Joi.ref('ngayNhanPhong') bắt buộc ngày trả phải LỚN HƠN ngày nhận
-  ngayTraPhong: Joi.date()
-    .iso()
-    .greater(Joi.ref("ngayNhanPhong"))
-    .required()
-    .messages({
-      "any.required": "Vui lòng cung cấp Ngày trả phòng.",
-      "date.greater":
-        "Ngày trả phòng bắt buộc phải diễn ra SAU Ngày nhận phòng.",
-      "date.format": "Ngày trả phòng phải đúng định dạng.",
-    }),
-  loaiPhong_ID: Joi.number().integer().optional(),
-});
+}).custom(validateDateRange);
 
-// 2. Schema kiểm tra dữ liệu khi TẠO ĐẶT PHÒNG
 const createDatPhongSchema = Joi.object({
   KhachHang_ID: Joi.number().integer().required().messages({
     "any.required": "Thiếu ID Khách hàng.",
+    "number.base": "KhachHang_ID không hợp lệ.",
   }),
-  SoPhong: Joi.string().required().messages({
-    "any.required": "Thiếu Số phòng.",
+  SoPhong: Joi.string().trim().optional().messages({
+    "string.empty": "Số phòng không được để trống.",
   }),
-  NgayNhanPhong: Joi.date().iso().required().messages({
-    "any.required": "Vui lòng chọn Ngày nhận phòng.",
+  LoaiPhong_ID: Joi.number().integer().min(1).optional().messages({
+    "number.base": "LoaiPhong_ID không hợp lệ.",
+    "number.min": "LoaiPhong_ID không hợp lệ.",
   }),
-  NgayTraPhong: Joi.date()
-    .iso()
-    .greater(Joi.ref("NgayNhanPhong"))
-    .required()
-    .messages({
-      "any.required": "Vui lòng chọn Ngày trả phòng.",
-      "date.greater": "Ngày trả phòng phải lớn hơn Ngày nhận phòng.",
-    }),
+  NgayNhanPhong: datetimeField("Ngày nhận phòng"),
+  NgayTraPhong: datetimeField("Ngày trả phòng"),
   GiaThucTeMoiDem: Joi.number().min(0).required().messages({
-    "any.required": "Vui lòng nhập Giá thực tế.",
+    "any.required": "Vui lòng nhập Giá thực tế mỗi đêm.",
     "number.min": "Giá không được là số âm.",
+    "number.base": "Giá thực tế mỗi đêm không hợp lệ.",
   }),
   TrangThai: Joi.string()
     .valid("DaDat", "DaNhanPhong", "DaTraPhong", "DaHuy")
     .optional(),
-});
+  SoNguoi: Joi.number().integer().min(1).optional().messages({
+    "number.min": "Số người phải lớn hơn 0.",
+    "number.base": "Số người không hợp lệ.",
+  }),
+  GhiChu: Joi.string().trim().allow("", null).optional(),
+  NguonDat: Joi.string().valid("NoiBo", "PublicWeb").optional().messages({
+    "any.only": "Nguồn đặt chỉ nhận 'NoiBo' hoặc 'PublicWeb'.",
+  }),
+})
+  .or("SoPhong", "LoaiPhong_ID")
+  .custom(validateDateRange)
+  .messages({
+    "object.missing": "Cần truyền SoPhong hoặc LoaiPhong_ID để gán phòng.",
+  });
 
-// 3. Schema kiểm tra khi CẬP NHẬT TRẠNG THÁI
 const updateStatusSchema = Joi.object({
   TrangThai: Joi.string()
     .valid("DaDat", "DaNhanPhong", "DaTraPhong", "DaHuy")
     .required()
     .messages({
-      "any.required": "Vui lòng truyền lên Trạng thái mới.",
+      "any.required": "Vui lòng truyền trạng thái mới.",
       "any.only":
-        "Trạng thái không hợp lệ (Chỉ nhận: DaDat, DaNhanPhong, DaTraPhong, DaHuy).",
+        "Trạng thái không hợp lệ (chỉ nhận: DaDat, DaNhanPhong, DaTraPhong, DaHuy).",
     }),
 });
 
-// ==========================================
-// CÁC HÀM MIDDLEWARE ĐỂ GẮN VÀO ROUTER
-// ==========================================
-
 const validateCheckAvailability = (req, res, next) => {
-  const { error } = checkAvailabilitySchema.validate(req.body);
-  if (error)
+  const { error } = checkAvailabilitySchema.validate(req.body, {
+    abortEarly: true,
+    convert: false,
+  });
+
+  if (error) {
     return res
       .status(400)
       .json({ success: false, message: error.details[0].message });
-  next(); // Nếu dữ liệu chuẩn, cho phép đi tiếp vào Controller
+  }
+
+  return next();
 };
 
 const validateCreate = (req, res, next) => {
-  const { error } = createDatPhongSchema.validate(req.body);
-  if (error)
+  const { error } = createDatPhongSchema.validate(req.body, {
+    abortEarly: true,
+    convert: false,
+  });
+
+  if (error) {
     return res
       .status(400)
       .json({ success: false, message: error.details[0].message });
-  next();
+  }
+
+  return next();
 };
 
 const validateUpdateStatus = (req, res, next) => {
-  const { error } = updateStatusSchema.validate(req.body);
-  if (error)
+  const { error } = updateStatusSchema.validate(req.body, {
+    abortEarly: true,
+    convert: false,
+  });
+
+  if (error) {
     return res
       .status(400)
       .json({ success: false, message: error.details[0].message });
-  next();
+  }
+
+  return next();
 };
 
 module.exports = {

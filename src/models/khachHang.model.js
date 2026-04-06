@@ -25,6 +25,23 @@ const KhachHang = {
     return rows[0];
   },
 
+  // Hàm hỗ trợ kiểm tra theo Email
+  getByEmail: async (email) => {
+    const [rows] = await db.query("SELECT * FROM KhachHang WHERE Email = ?", [
+      email,
+    ]);
+    return rows[0];
+  },
+
+  // Hàm hỗ trợ kiểm tra theo Thông tin liên hệ
+  getByThongTinLienHe: async (thongTinLienHe) => {
+    const [rows] = await db.query(
+      "SELECT * FROM KhachHang WHERE ThongTinLienHe = ?",
+      [thongTinLienHe],
+    );
+    return rows[0];
+  },
+
   // Hàm tìm kiếm theo CCCD hoặc Thông tin liên hệ (SĐT/Email)
   search: async (query) => {
     const searchTerm = `%${query}%`;
@@ -37,21 +54,31 @@ const KhachHang = {
 
   create: async (data) => {
     // Sửa lại cho khớp với cấu trúc Database
-    const { HoTen, CCCD, ThongTinLienHe, QuocTich } = data;
+    const { HoTen, CCCD, ThongTinLienHe, QuocTich, Email = null } = data;
 
     const [result] = await db.query(
-      "INSERT INTO KhachHang (HoTen, CCCD, ThongTinLienHe, QuocTich) VALUES (?, ?, ?, ?)",
-      [HoTen, CCCD, ThongTinLienHe, QuocTich],
+      "INSERT INTO KhachHang (HoTen, CCCD, ThongTinLienHe, QuocTich, Email) VALUES (?, ?, ?, ?, ?)",
+      [HoTen, CCCD, ThongTinLienHe, QuocTich, Email],
+    );
+    return result;
+  },
+
+  createPublic: async (data) => {
+    const { HoTen, CCCD, ThongTinLienHe, QuocTich, Email } = data;
+
+    const [result] = await db.query(
+      "INSERT INTO KhachHang (HoTen, CCCD, ThongTinLienHe, QuocTich, Email) VALUES (?, ?, ?, ?, ?)",
+      [HoTen, CCCD, ThongTinLienHe, QuocTich, Email],
     );
     return result;
   },
 
   update: async (id, data) => {
-    const { HoTen, CCCD, ThongTinLienHe, QuocTich } = data;
+    const { HoTen, CCCD, ThongTinLienHe, QuocTich, Email = null } = data;
 
     const [result] = await db.query(
-      "UPDATE KhachHang SET HoTen=?, CCCD=?, ThongTinLienHe=?, QuocTich=? WHERE KhachHang_ID=?",
-      [HoTen, CCCD, ThongTinLienHe, QuocTich, id],
+      "UPDATE KhachHang SET HoTen=?, CCCD=?, ThongTinLienHe=?, QuocTich=?, Email=? WHERE KhachHang_ID=?",
+      [HoTen, CCCD, ThongTinLienHe, QuocTich, Email, id],
     );
     return result;
   },
