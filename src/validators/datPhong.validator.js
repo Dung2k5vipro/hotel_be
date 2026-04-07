@@ -14,12 +14,15 @@ const datetimeField = (fieldName) =>
 
 const validateDateRange = (value, helpers) => {
   try {
+    const ngayNhanPhongInput = value.NgayNhanPhong ?? value.ngayNhanPhong;
+    const ngayTraPhongInput = value.NgayTraPhong ?? value.ngayTraPhong;
+
     const ngayNhanPhong = normalizeDateTimeInput(
-      value.NgayNhanPhong,
+      ngayNhanPhongInput,
       "Ngày nhận phòng",
     );
     const ngayTraPhong = normalizeDateTimeInput(
-      value.NgayTraPhong,
+      ngayTraPhongInput,
       "Ngày trả phòng",
     );
     ensureCheckoutAfterCheckin(ngayNhanPhong, ngayTraPhong);

@@ -5,6 +5,8 @@ const Phong = require("../models/phong.model");
 const {
   normalizeDateTimeInput,
   ensureCheckoutAfterCheckin,
+  calculateStayNights,
+  calculateRoomCharge,
 } = require("../utils/datetime");
 
 const normalizeBookingRange = ({ ngayNhanPhong, ngayTraPhong }) => {
@@ -22,6 +24,47 @@ const normalizeBookingRange = ({ ngayNhanPhong, ngayTraPhong }) => {
   return {
     normalizedNgayNhanPhong,
     normalizedNgayTraPhong,
+  };
+};
+
+const getBookingPricingSummary = ({
+  ngayNhanPhong,
+  ngayTraPhong,
+  giaMoiDem,
+}) => {
+  const soDemLuuTru = calculateStayNights(ngayNhanPhong, ngayTraPhong);
+  const tongTienPhongDuKien = calculateRoomCharge(giaMoiDem, soDemLuuTru);
+
+  return {
+    soDemLuuTru,
+    tongTienPhongDuKien,
+  };
+};
+
+const enrichBookingPricing = (booking) => {
+  if (!booking) {
+    return booking;
+  }
+
+  if (
+    booking.NgayNhanPhong === undefined ||
+    booking.NgayTraPhong === undefined ||
+    booking.GiaThucTeMoiDem === undefined ||
+    booking.GiaThucTeMoiDem === null
+  ) {
+    return booking;
+  }
+
+  const { soDemLuuTru, tongTienPhongDuKien } = getBookingPricingSummary({
+    ngayNhanPhong: booking.NgayNhanPhong,
+    ngayTraPhong: booking.NgayTraPhong,
+    giaMoiDem: booking.GiaThucTeMoiDem,
+  });
+
+  return {
+    ...booking,
+    SoDemLuuTru: soDemLuuTru,
+    TongTienPhongDuKien: tongTienPhongDuKien,
   };
 };
 
@@ -111,7 +154,8 @@ const resolveRoomForCreate = async ({
 };
 
 const getAllDatPhong = async () => {
-  return DatPhong.getAll();
+  const list = await DatPhong.getAll();
+  return list.map((item) => enrichBookingPricing(item));
 };
 
 const getDatPhongById = async (id) => {
@@ -119,7 +163,7 @@ const getDatPhongById = async (id) => {
   if (!datPhong) {
     throw new Error("Không tìm thấy thông tin đặt phòng.");
   }
-  return datPhong;
+  return enrichBookingPricing(datPhong);
 };
 
 const checkAvailableRooms = async (ngayNhan, ngayTra, loaiPhong_ID) => {
@@ -134,11 +178,22 @@ const checkAvailableRooms = async (ngayNhan, ngayTra, loaiPhong_ID) => {
       ngayTraPhong: ngayTra,
     });
 
-  return DatPhong.checkAvailability(
+  const availableRooms = await DatPhong.checkAvailability(
     normalizedNgayNhanPhong,
     normalizedNgayTraPhong,
     normalizedLoaiPhongId,
   );
+
+  const soDemLuuTru = calculateStayNights(
+    normalizedNgayNhanPhong,
+    normalizedNgayTraPhong,
+  );
+
+  return availableRooms.map((room) => ({
+    ...room,
+    SoDemLuuTru: soDemLuuTru,
+    TongTienPhongDuKien: calculateRoomCharge(room.GiaCoBan, soDemLuuTru),
+  }));
 };
 
 const createDatPhong = async (data) => {
@@ -197,7 +252,8 @@ const createDatPhong = async (data) => {
     );
 
     await connection.commit();
-    return DatPhong.getById(result.insertId);
+    const createdBooking = await DatPhong.getById(result.insertId);
+    return enrichBookingPricing(createdBooking);
   } catch (error) {
     await connection.rollback();
     throw error;
@@ -278,7 +334,8 @@ const updateDatPhong = async (id, data) => {
     NguonDat,
   });
 
-  return DatPhong.getById(id);
+  const updatedBooking = await DatPhong.getById(id);
+  return enrichBookingPricing(updatedBooking);
 };
 
 const updateTrangThai = async (id, trangThaiMoi) => {
@@ -346,7 +403,8 @@ const updateTrangThai = async (id, trangThaiMoi) => {
     }
 
     await connection.commit();
-    return DatPhong.getById(id);
+    const updatedBooking = await DatPhong.getById(id);
+    return enrichBookingPricing(updatedBooking);
   } catch (error) {
     await connection.rollback();
     throw error;

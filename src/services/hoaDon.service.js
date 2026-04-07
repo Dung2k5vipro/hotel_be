@@ -1,6 +1,7 @@
 const HoaDon = require("../models/hoaDon.model");
 const DatPhong = require("../models/datPhong.model");
 const SuDungDichVu = require("../models/suDungDichVu.model");
+const { calculateStayNights, calculateRoomCharge } = require("../utils/datetime");
 
 // Hàm tổng hợp và xuất hóa đơn
 const generateHoaDon = async (datPhongId) => {
@@ -9,14 +10,8 @@ const generateHoaDon = async (datPhongId) => {
   if (!datPhong) throw new Error("Không tìm thấy đơn đặt phòng.");
 
   // 2. Tự động tính Tiền Phòng (Số đêm * Giá)
-  const checkIn = new Date(datPhong.NgayNhanPhong);
-  const checkOut = new Date(datPhong.NgayTraPhong);
-  // Tính số đêm (chênh lệch ngày)
-  const diffTime = Math.abs(checkOut - checkIn);
-  let soDem = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-  if (soDem === 0) soDem = 1; // Nếu nhận và trả trong ngày thì tính 1 đêm
-
-  const tongTienPhong = soDem * datPhong.GiaThucTeMoiDem;
+  const soDem = calculateStayNights(datPhong.NgayNhanPhong, datPhong.NgayTraPhong);
+  const tongTienPhong = calculateRoomCharge(datPhong.GiaThucTeMoiDem, soDem);
 
   // 3. Tự động tính Tiền Dịch Vụ
   const danhSachDichVu = await SuDungDichVu.getByDatPhongId(datPhongId);

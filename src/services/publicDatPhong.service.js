@@ -5,6 +5,8 @@ const LoaiPhong = require("../models/loaiPhong.model");
 const {
   normalizeDateTimeInput,
   ensureCheckoutAfterCheckin,
+  calculateStayNights,
+  calculateRoomCharge,
 } = require("../utils/datetime");
 
 const normalizeBookingRange = ({ ngayNhanPhong, ngayTraPhong }) => {
@@ -32,6 +34,16 @@ const getRoomTypeSummary = (loaiPhong) => ({
   SoNguoiToiDa: loaiPhong.SoNguoiToiDa,
 });
 
+const getPricingSummary = ({ ngayNhanPhong, ngayTraPhong, giaMoiDem }) => {
+  const soDemLuuTru = calculateStayNights(ngayNhanPhong, ngayTraPhong);
+  const tongTienPhongDuKien = calculateRoomCharge(giaMoiDem, soDemLuuTru);
+
+  return {
+    soDemLuuTru,
+    tongTienPhongDuKien,
+  };
+};
+
 const checkAvailability = async ({
   loaiPhongId,
   ngayNhanPhong,
@@ -50,6 +62,11 @@ const checkAvailability = async ({
     });
 
   const roomTypeSummary = getRoomTypeSummary(loaiPhong);
+  const pricingSummary = getPricingSummary({
+    ngayNhanPhong: normalizedNgayNhanPhong,
+    ngayTraPhong: normalizedNgayTraPhong,
+    giaMoiDem: loaiPhong.GiaCoBan,
+  });
 
   if (
     soNguoi !== null &&
@@ -62,6 +79,7 @@ const checkAvailability = async ({
       availableCount: 0,
       message: "Số người vượt quá sức chứa tối đa của loại phòng này.",
       roomTypeSummary,
+      ...pricingSummary,
     };
   }
 
@@ -78,6 +96,7 @@ const checkAvailability = async ({
       availableCount,
       message: "Không còn phòng trống trong khoảng thời gian này.",
       roomTypeSummary,
+      ...pricingSummary,
     };
   }
 
@@ -86,6 +105,7 @@ const checkAvailability = async ({
     availableCount,
     message: "Có phòng trống trong khoảng thời gian này.",
     roomTypeSummary,
+    ...pricingSummary,
   };
 };
 
@@ -140,6 +160,12 @@ const createPublicRequest = async (payload) => {
   if (!loaiPhong) {
     throw new Error("Loại phòng không tồn tại.");
   }
+
+  const pricingSummary = getPricingSummary({
+    ngayNhanPhong: normalizedNgayNhanPhong,
+    ngayTraPhong: normalizedNgayTraPhong,
+    giaMoiDem: loaiPhong.GiaCoBan,
+  });
 
   if (
     Number.isInteger(loaiPhong.SoNguoiToiDa) &&
@@ -206,6 +232,9 @@ const createPublicRequest = async (payload) => {
       ngayNhanPhong: normalizedNgayNhanPhong,
       ngayTraPhong: normalizedNgayTraPhong,
       soNguoi,
+      giaMoiDem: Number(loaiPhong.GiaCoBan),
+      soDemLuuTru: pricingSummary.soDemLuuTru,
+      tongTienPhongDuKien: pricingSummary.tongTienPhongDuKien,
     };
   } catch (error) {
     await connection.rollback();

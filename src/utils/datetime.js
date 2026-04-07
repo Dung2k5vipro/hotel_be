@@ -1,5 +1,8 @@
 const DATETIME_INPUT_REGEX =
   /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})?$/;
+const NORMALIZED_DATETIME_REGEX =
+  /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}):(\d{2})$/;
+const DAY_IN_MILLISECONDS = 24 * 60 * 60 * 1000;
 
 const normalizeDateTimeInput = (value, fieldName = "Thời gian") => {
   if (value instanceof Date && !Number.isNaN(value.getTime())) {
@@ -60,8 +63,69 @@ const ensureCheckoutAfterCheckin = (ngayNhanPhong, ngayTraPhong) => {
   }
 };
 
+const parseNormalizedDateTimeToUtcMs = (
+  normalizedDateTime,
+  fieldName = "Thời gian",
+) => {
+  const match = String(normalizedDateTime).match(NORMALIZED_DATETIME_REGEX);
+  if (!match) {
+    throw new Error(`${fieldName} không hợp lệ.`);
+  }
+
+  const [, yearRaw, monthRaw, dayRaw, hourRaw, minuteRaw, secondRaw] = match;
+  return Date.UTC(
+    Number(yearRaw),
+    Number(monthRaw) - 1,
+    Number(dayRaw),
+    Number(hourRaw),
+    Number(minuteRaw),
+    Number(secondRaw),
+  );
+};
+
+const calculateStayNights = (ngayNhanPhong, ngayTraPhong) => {
+  const normalizedNgayNhanPhong = normalizeDateTimeInput(
+    ngayNhanPhong,
+    "Ngày nhận phòng",
+  );
+  const normalizedNgayTraPhong = normalizeDateTimeInput(
+    ngayTraPhong,
+    "Ngày trả phòng",
+  );
+  ensureCheckoutAfterCheckin(normalizedNgayNhanPhong, normalizedNgayTraPhong);
+
+  const checkInUtcMs = parseNormalizedDateTimeToUtcMs(
+    normalizedNgayNhanPhong,
+    "Ngày nhận phòng",
+  );
+  const checkOutUtcMs = parseNormalizedDateTimeToUtcMs(
+    normalizedNgayTraPhong,
+    "Ngày trả phòng",
+  );
+
+  const diffMilliseconds = checkOutUtcMs - checkInUtcMs;
+  const soDem = Math.ceil(diffMilliseconds / DAY_IN_MILLISECONDS);
+  return Math.max(1, soDem);
+};
+
+const calculateRoomCharge = (giaMoiDem, soDem) => {
+  const giaMoiDemNumber = Number(giaMoiDem);
+  if (!Number.isFinite(giaMoiDemNumber) || giaMoiDemNumber < 0) {
+    throw new Error("Giá mỗi đêm không hợp lệ.");
+  }
+
+  const soDemNumber = Number(soDem);
+  if (!Number.isInteger(soDemNumber) || soDemNumber <= 0) {
+    throw new Error("Số đêm không hợp lệ.");
+  }
+
+  return giaMoiDemNumber * soDemNumber;
+};
+
 module.exports = {
   DATETIME_INPUT_REGEX,
   normalizeDateTimeInput,
   ensureCheckoutAfterCheckin,
+  calculateStayNights,
+  calculateRoomCharge,
 };
